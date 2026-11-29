@@ -1258,7 +1258,8 @@ async function seedAdmin() {
 }
 async function startServer() {
   await seedAdmin();
-  if (process.env.NODE_ENV !== "production") {
+  const isDev = process.env.NODE_ENV === "development";
+  if (isDev) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
