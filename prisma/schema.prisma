@@ -1,6 +1,6 @@
 generator client {
   provider      = "prisma-client-js"
-  binaryTargets = ["native", "rhel-openssl-1.0.x", "rhel-openssl-3.0.x"]
+  binaryTargets = ["native", "debian-openssl-1.1.x", "debian-openssl-3.0.x", "rhel-openssl-1.0.x", "rhel-openssl-3.0.x"]
 }
 
 datasource db {
@@ -9,15 +9,19 @@ datasource db {
 }
 
 model User {
-  id            Int            @id @default(autoincrement())
-  npm           String         @unique
-  campus        String
-  name          String
-  password      String
-  role          String         @default("STUDENT")
-  createdAt     DateTime       @default(now())
-  notifications Notification[]
-  submissions   Submission[]
+  id             Int            @id @default(autoincrement())
+  npm            String         @unique
+  campus         String
+  name           String
+  password       String
+  role           String         @default("STUDENT")
+  facePhotoUrl   String?        @db.Text
+  faceEnrolled   Boolean        @default(false)
+  faceEnrolledAt DateTime?
+  faceDescriptor Json?
+  createdAt      DateTime       @default(now())
+  notifications  Notification[]
+  submissions    Submission[]
 }
 
 model Task {
@@ -25,7 +29,7 @@ model Task {
   title       String
   description String       @db.Text
   platform    String       @default("INSTAGRAM")
-  igPostUrl   String?
+  igPostUrl   String?      @db.Text
   igPostUrls  Json?
   deadline    DateTime?
   isOpen      Boolean      @default(true)
@@ -34,14 +38,19 @@ model Task {
 }
 
 model Submission {
-  id        Int      @id @default(autoincrement())
-  taskId    Int
-  studentId Int
-  proofUrls Json?
-  status    String   @default("PENDING")
-  createdAt DateTime @default(now())
-  student   User     @relation(fields: [studentId], references: [id])
-  task      Task     @relation(fields: [taskId], references: [id])
+  id           Int      @id @default(autoincrement())
+  taskId       Int
+  studentId    Int
+  proofUrls    Json?
+  facePhotoUrl String?  @db.Text
+  latitude     Float?
+  longitude    Float?
+  locationName String?  @db.Text
+  accuracy     Float?
+  status       String   @default("PENDING")
+  createdAt    DateTime @default(now())
+  student      User     @relation(fields: [studentId], references: [id])
+  task         Task     @relation(fields: [taskId], references: [id])
 
   @@unique([taskId, studentId])
 }
@@ -59,7 +68,7 @@ model ProofFile {
   id        Int      @id @default(autoincrement())
   fileName  String   @unique
   mimeType  String
-  data      Bytes
+  data      Bytes    @db.LongBlob
   size      Int
   createdAt DateTime @default(now())
 }

@@ -6,6 +6,8 @@ interface AuthContextType {
   token: string | null;
   login: (token: string, user: User) => void;
   logout: () => void;
+  updateUser: (updatedFields: Partial<User>) => void;
+  refreshUser: () => Promise<void>;
   loading: boolean;
 }
 
@@ -16,20 +18,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const refreshUser = async () => {
+    const currentToken = token || localStorage.getItem('token');
+    if (!currentToken) return;
+
+    try {
+      const res = await fetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${currentToken}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.user) {
+          setUser(data.user);
+          localStorage.setItem('user', JSON.stringify(data.user));
+        }
+      }
+    } catch (err) {
+      console.error('Failed to refresh user:', err);
+    }
+  };
+
   useEffect(() => {
     const initAuth = async () => {
       const storedToken = localStorage.getItem('token');
       const storedUser = localStorage.getItem('user');
 
-      if (storedToken && storedUser) {
+      if (storedToken) {
         try {
           const res = await fetch('/api/auth/me', {
             headers: { Authorization: `Bearer ${storedToken}` }
           });
           
           if (res.ok) {
+            const data = await res.json();
             setToken(storedToken);
-            setUser(JSON.parse(storedUser));
+            setUser(data.user || (storedUser ? JSON.parse(storedUser) : null));
+            if (data.user) {
+              localStorage.setItem('user', JSON.stringify(data.user));
+            }
           } else {
             // Token is invalid or expired
             localStorage.removeItem('token');
@@ -37,6 +63,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         } catch (error) {
           console.error("Auth check failed:", error);
+          if (storedUser) {
+            setToken(storedToken);
+            setUser(JSON.parse(storedUser));
+          }
         }
       }
       setLoading(false);
@@ -59,8 +89,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   };
 
+  const updateUser = (updatedFields: Partial<User>) => {
+    setUser((prev) => {
+      if (!prev) return null;
+      const merged = { ...prev, ...updatedFields };
+      localStorage.setItem('user', JSON.stringify(merged));
+      return merged;
+    });
+  };
+
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, token, login, logout, updateUser, refreshUser, loading }}>
       {children}
     </AuthContext.Provider>
   );

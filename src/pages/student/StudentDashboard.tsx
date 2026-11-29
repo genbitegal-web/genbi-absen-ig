@@ -22,7 +22,10 @@ import {
   Youtube,
   Instagram,
   Play,
-  Video
+  Video,
+  ShieldCheck,
+  Camera,
+  MapPin
 } from 'lucide-react';
 import { 
   isYouTubeUrl, 
@@ -31,16 +34,21 @@ import {
   detectPlatform, 
   getLinkActionLabel 
 } from '../../utils/platformHelper';
+import { FaceRegistrationModal } from '../../components/FaceRegistrationModal';
+import { AttendanceVerificationModal } from '../../components/AttendanceVerificationModal';
 
 export function StudentDashboard() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [tasks, setTasks] = useState<StudentTask[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [finalizingId, setFinalizingId] = useState<number | null>(null);
   const [unsubmittingId, setUnsubmittingId] = useState<number | null>(null);
+
+  // Face ID & Geolocation modals
+  const [showFaceEnrollModal, setShowFaceEnrollModal] = useState<boolean>(false);
+  const [verificationTask, setVerificationTask] = useState<StudentTask | null>(null);
 
   // Platform filter
   const [platformFilter, setPlatformFilter] = useState<'ALL' | 'YOUTUBE' | 'INSTAGRAM'>('ALL');
@@ -57,6 +65,13 @@ export function StudentDashboard() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  // Automatic prompt on login if face is not yet registered
+  useEffect(() => {
+    if (user && user.role === 'STUDENT' && !user.faceEnrolled) {
+      setShowFaceEnrollModal(true);
+    }
+  }, [user?.faceEnrolled, user?.role]);
 
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
@@ -140,29 +155,6 @@ export function StudentDashboard() {
     }
   };
 
-  const handleFinalizeSubmit = async (taskId: number) => {
-    setFinalizingId(taskId);
-    try {
-      const res = await fetch(`/api/student/tasks/${taskId}/finalize`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await res.json();
-      if (res.ok) {
-        showToast(data.message || 'Tugas presensi berhasil dikirimkan!');
-        setConfirmSubmitTask(null);
-        await fetchData();
-      } else {
-        showToast(data.error || 'Gagal mengirim tugas', 'error');
-      }
-    } catch (error) {
-      console.error('Error finalizing task', error);
-      showToast('Terjadi kesalahan saat mengirim tugas', 'error');
-    } finally {
-      setFinalizingId(null);
-    }
-  };
-
   const handleUnsubmit = async (taskId: number) => {
     if (!window.confirm('Batalkan submit tugas ini? Anda dapat mengganti foto bukti dan mengirimkannya kembali sebelum batas waktu berakhir.')) {
       return;
@@ -216,6 +208,69 @@ export function StudentDashboard() {
             {tasks.filter(t => t.submission?.status === 'SUBMITTED').length} dari {tasks.length} Selesai
           </span>
         </div>
+
+        {/* Face ID Status & Enrollment Banner */}
+        {!user?.faceEnrolled ? (
+          <div className="bg-gradient-to-r from-blue-950/70 via-indigo-950/50 to-zinc-900 border border-blue-700/60 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 bg-blue-500/20 border border-blue-500/30 rounded-xl text-blue-400 shrink-0">
+                <Camera className="w-6 h-6 animate-pulse" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-zinc-100">Registrasi Face ID Diperlukan</h3>
+                  <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-semibold">
+                    Belum Terdaftar
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-300 mt-0.5">
+                  Ambil 1 foto selfie sebagai identitas wajah Anda sebelum mengirim bukti presensi & lokasi tugas.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowFaceEnrollModal(true)}
+              className="w-full sm:w-auto px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-600/30 shrink-0 cursor-pointer flex items-center justify-center gap-1.5"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              Daftarkan Wajah Sekarang
+            </button>
+          </div>
+        ) : (
+          <div className="bg-zinc-900/90 border border-emerald-900/40 rounded-xl p-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="relative">
+                {user.facePhotoUrl ? (
+                  <img
+                    src={user.facePhotoUrl}
+                    alt={user.name}
+                    className="w-9 h-9 rounded-full object-cover border border-emerald-500/60 shadow-sm"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                )}
+                <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-emerald-500 rounded-full border-2 border-zinc-900 flex items-center justify-center text-[7px] text-white font-bold">✓</span>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+                  Face ID & GPS Presensi Siap Digunakan
+                  <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                    Terverifikasi
+                  </span>
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  Wajah & koordinat GPS lokasi akan dicatat secara otomatis saat Anda menekan tombol submit
+                </p>
+              </div>
+            </div>
+            <span className="text-[11px] text-zinc-400 bg-zinc-800/80 border border-zinc-700/60 px-2.5 py-1 rounded-lg shrink-0">
+              Reset via Admin
+            </span>
+          </div>
+        )}
 
         {/* Platform Category Filter */}
         <div className="flex items-center gap-2 pb-1 overflow-x-auto">
@@ -631,23 +686,26 @@ export function StudentDashboard() {
                         Tidak Dapat Disubmit
                       </span>
                     ) : (
-                      /* Final Submit Button */
+                      /* Final Submit Button with Face ID and GPS Geolocation */
                       <button
                         type="button"
-                        onClick={() => setConfirmSubmitTask(task)}
-                        disabled={!isAllUploaded || finalizingId === task.id}
+                        onClick={() => {
+                          if (!user?.faceEnrolled) {
+                            setShowFaceEnrollModal(true);
+                            showToast('Harap daftarkan Face ID terlebih dahulu sebelum submit presensi.', 'error');
+                          } else {
+                            setVerificationTask(task);
+                          }
+                        }}
+                        disabled={!isAllUploaded}
                         className={`inline-flex items-center justify-center px-4 py-2 text-sm font-semibold rounded-lg transition-all shadow-md ${
                           isAllUploaded 
                             ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-blue-600/20 cursor-pointer' 
                             : 'bg-zinc-800 text-zinc-500 border border-zinc-700/50 cursor-not-allowed'
                         }`}
                       >
-                        {finalizingId === task.id ? (
-                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        ) : (
-                          <Send className="w-4 h-4 mr-2" />
-                        )}
-                        {finalizingId === task.id ? 'Mengirim...' : 'Submit & Konfirmasi Tugas'}
+                        <ShieldCheck className="w-4 h-4 mr-2 text-blue-200" />
+                        Verifikasi & Submit Presensi
                       </button>
                     )}
                   </div>
@@ -832,14 +890,69 @@ export function StudentDashboard() {
               </div>
 
               {confirmSubmitTask.submission?.status === 'SUBMITTED' ? (
-                <div className="p-3.5 bg-emerald-950/30 border border-emerald-900/40 rounded-xl flex items-start gap-2.5 text-xs text-emerald-300">
-                  <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span>Tugas ini sudah berstatus <strong>Selesai Disubmit</strong>. Jika Anda ingin mengganti foto bukti, Anda dapat menekan tombol <strong>"Batalkan Submit"</strong> di bawah.</span>
+                <div className="space-y-3">
+                  {/* Verified Attendance Info */}
+                  <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 space-y-3">
+                    <h5 className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      Data Verifikasi Presensi Mahasiswa
+                    </h5>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {/* Face verification photo */}
+                      <div className="p-3 bg-zinc-900 border border-zinc-800 rounded-lg flex items-center gap-3">
+                        {confirmSubmitTask.submission.facePhotoUrl ? (
+                          <img 
+                            src={confirmSubmitTask.submission.facePhotoUrl} 
+                            alt="Selfie Verifikasi" 
+                            className="w-12 h-12 rounded-lg object-cover border border-emerald-500/40"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-lg bg-zinc-800 text-zinc-400 flex items-center justify-center">
+                            <Camera className="w-5 h-5" />
+                          </div>
+                        )}
+                        <div>
+                          <p className="text-xs font-medium text-zinc-200">Foto Selfie Face ID</p>
+                          <p className="text-[11px] text-emerald-400">Terverifikasi saat submit</p>
+                        </div>
+                      </div>
+
+                      {/* Geolocation info */}
+                      <div className="p-3 bg-zinc-900 border border-zinc-800 rounded-lg flex items-center gap-3">
+                        <div className="p-2 bg-blue-500/10 text-blue-400 rounded-lg shrink-0">
+                          <MapPin className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-zinc-200 truncate">
+                            {confirmSubmitTask.submission.locationName || 'Lokasi GPS'}
+                          </p>
+                          {confirmSubmitTask.submission.latitude && confirmSubmitTask.submission.longitude ? (
+                            <a
+                              href={`https://www.google.com/maps?q=${confirmSubmitTask.submission.latitude},${confirmSubmitTask.submission.longitude}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[11px] text-blue-400 hover:text-blue-300 inline-flex items-center gap-1 font-medium"
+                            >
+                              Buka di Google Maps
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          ) : (
+                            <p className="text-[11px] text-zinc-500">Koordinat tidak tersedia</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 bg-emerald-950/30 border border-emerald-900/40 rounded-xl flex items-start gap-2.5 text-xs text-emerald-300">
+                    <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <span>Tugas ini sudah berstatus <strong>Selesai Disubmit</strong> dengan verifikasi Face ID dan Lokasi GPS. Jika Anda ingin mengganti foto bukti, Anda dapat menekan tombol <strong>"Batalkan Submit"</strong> di bawah.</span>
+                  </div>
                 </div>
               ) : (
                 <div className="p-3.5 bg-blue-950/30 border border-blue-900/40 rounded-xl flex items-start gap-2.5 text-xs text-blue-300">
                   <AlertCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-                  <span>Setelah menekan <strong>"Ya, Submit Sekarang"</strong>, tugas presensi Anda akan tercatat telah diselesaikan. Anda tetap dapat membatalkan submit atau mengganti foto bukti sebelum batas waktu berakhir.</span>
+                  <span>Saat menekan <strong>"Lanjut ke Verifikasi Presensi"</strong>, Anda akan diminta mengambil foto selfie wajah dan mengizinkan akses lokasi GPS saat ini.</span>
                 </div>
               )}
             </div>
@@ -882,16 +995,20 @@ export function StudentDashboard() {
                   </button>
                   <button 
                     type="button"
-                    onClick={() => handleFinalizeSubmit(confirmSubmitTask.id)}
-                    disabled={finalizingId === confirmSubmitTask.id}
-                    className="inline-flex items-center justify-center px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm font-semibold transition-colors shadow-lg shadow-blue-600/30 disabled:opacity-50 cursor-pointer"
+                    onClick={() => {
+                      const t = confirmSubmitTask;
+                      setConfirmSubmitTask(null);
+                      if (!user?.faceEnrolled) {
+                        setShowFaceEnrollModal(true);
+                        showToast('Harap daftarkan Face ID terlebih dahulu sebelum submit presensi.', 'error');
+                      } else {
+                        setVerificationTask(t);
+                      }
+                    }}
+                    className="inline-flex items-center justify-center px-5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-lg text-sm font-semibold transition-colors shadow-lg shadow-blue-600/30 cursor-pointer"
                   >
-                    {finalizingId === confirmSubmitTask.id ? (
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    ) : (
-                      <Send className="w-4 h-4 mr-2" />
-                    )}
-                    {finalizingId === confirmSubmitTask.id ? 'Mengirim...' : 'Ya, Submit Sekarang'}
+                    <ShieldCheck className="w-4 h-4 mr-2" />
+                    Lanjut ke Verifikasi Presensi
                   </button>
                 </>
               )}
@@ -899,6 +1016,30 @@ export function StudentDashboard() {
           </div>
         </div>
       )}
+
+      {/* Face Registration Modal */}
+      <FaceRegistrationModal
+        isOpen={showFaceEnrollModal}
+        canDismiss={Boolean(user?.faceEnrolled)}
+        onClose={() => setShowFaceEnrollModal(false)}
+        onSuccess={() => {
+          setShowFaceEnrollModal(false);
+          showToast('Wajah berhasil didaftarkan! Fitur Face ID Anda sekarang aktif.');
+        }}
+      />
+
+      {/* Attendance Verification & GPS Submission Modal */}
+      <AttendanceVerificationModal
+        isOpen={Boolean(verificationTask)}
+        task={verificationTask}
+        onClose={() => setVerificationTask(null)}
+        onRequestFaceEnroll={() => setShowFaceEnrollModal(true)}
+        onSuccess={() => {
+          setVerificationTask(null);
+          fetchData();
+        }}
+        showToast={showToast}
+      />
     </div>
   );
 }

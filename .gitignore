@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+uploads/
+backup_database.sql
+backup_database.json
+backup_ready_mysql.sql
+prisma/dev.db
+prisma/dev.db-journal
+server.js

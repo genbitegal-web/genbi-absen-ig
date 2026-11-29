@@ -4,6 +4,9 @@ export interface User {
   name: string;
   campus: string;
   role: 'ADMIN' | 'STUDENT';
+  facePhotoUrl?: string | null;
+  faceEnrolled?: boolean;
+  faceEnrolledAt?: string | null;
 }
 
 export type TaskPlatform = 'INSTAGRAM' | 'YOUTUBE' | 'MIXED';
@@ -29,6 +32,11 @@ export interface Submission {
   taskId: number;
   studentId: number;
   proofUrls: string[];
+  facePhotoUrl?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  locationName?: string | null;
+  accuracy?: number | null;
   status: string;
   createdAt: string;
 }
@@ -51,7 +59,27 @@ export interface ReportItem {
   npm: string;
   name: string;
   campus: string;
+  facePhotoUrl?: string | null;
+  faceEnrolled?: boolean;
   hasUploaded: boolean;
+  uploadedCount: number;
+  totalLinks: number;
   proofUrls: string[];
+  submissionFacePhotoUrl?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  locationName?: string | null;
+  accuracy?: number | null;
   submittedAt: string | null;
+}
+
+export interface StudentRecord {
+  id: number;
+  npm: string;
+  name: string;
+  campus: string;
+  facePhotoUrl?: string | null;
+  faceEnrolled?: boolean;
+  faceEnrolledAt?: string | null;
+  createdAt: string;
 }

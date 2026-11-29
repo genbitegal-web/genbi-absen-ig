@@ -24,7 +24,13 @@ import {
   Youtube,
   Instagram,
   Play,
-  Video
+  Video,
+  KeyRound,
+  MapPin,
+  ShieldCheck,
+  Camera,
+  RotateCcw,
+  Database
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { 
@@ -34,33 +40,67 @@ import {
   detectPlatform, 
   getLinkActionLabel 
 } from '../../utils/platformHelper';
+import { ChangePasswordModal } from '../../components/ChangePasswordModal';
+import { DatabaseBackupModal } from '../../components/DatabaseBackupModal';
 
 export function AdminDashboard() {
   const { token } = useAuth();
   const [activeTab, setActiveTab] = useState<'TASKS' | 'STUDENTS'>('TASKS');
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showBackupModal, setShowBackupModal] = useState(false);
 
   return (
     <div className="space-y-6">
-      <div className="flex space-x-4 border-b border-zinc-800">
-        <button
-          onClick={() => setActiveTab('TASKS')}
-          className={`pb-4 px-2 font-medium text-sm transition-colors border-b-2 ${
-            activeTab === 'TASKS' ? 'border-blue-500 text-blue-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
-          }`}
-        >
-          Manajemen Tugas
-        </button>
-        <button
-          onClick={() => setActiveTab('STUDENTS')}
-          className={`pb-4 px-2 font-medium text-sm transition-colors border-b-2 ${
-            activeTab === 'STUDENTS' ? 'border-blue-500 text-blue-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
-          }`}
-        >
-          Data Mahasiswa
-        </button>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-zinc-800 gap-2">
+        <div className="flex space-x-4">
+          <button
+            onClick={() => setActiveTab('TASKS')}
+            className={`pb-4 px-2 font-medium text-sm transition-colors border-b-2 ${
+              activeTab === 'TASKS' ? 'border-blue-500 text-blue-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+            }`}
+          >
+            Manajemen Tugas
+          </button>
+          <button
+            onClick={() => setActiveTab('STUDENTS')}
+            className={`pb-4 px-2 font-medium text-sm transition-colors border-b-2 ${
+              activeTab === 'STUDENTS' ? 'border-blue-500 text-blue-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+            }`}
+          >
+            Data Mahasiswa
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 self-start sm:self-center mb-3 sm:mb-2 flex-wrap">
+          <button
+            onClick={() => setShowBackupModal(true)}
+            className="inline-flex items-center px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-blue-200 rounded-lg text-xs font-semibold border border-blue-500/30 transition-all shadow-sm cursor-pointer"
+          >
+            <Database className="w-3.5 h-3.5 mr-1.5 text-blue-400" />
+            Cadangkan & Pindah Database
+          </button>
+          <button
+            onClick={() => setShowPasswordModal(true)}
+            className="inline-flex items-center px-3 py-1.5 bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white rounded-lg text-xs font-medium border border-zinc-700 transition-colors cursor-pointer"
+          >
+            <KeyRound className="w-3.5 h-3.5 mr-1.5 text-amber-400" />
+            Ganti Password Admin
+          </button>
+        </div>
       </div>
 
       {activeTab === 'TASKS' ? <TasksTab token={token!} /> : <StudentsTab token={token!} />}
+
+      <ChangePasswordModal 
+        isOpen={showPasswordModal} 
+        onClose={() => setShowPasswordModal(false)} 
+      />
+
+      <DatabaseBackupModal
+        isOpen={showBackupModal}
+        onClose={() => setShowBackupModal(false)}
+        token={token}
+      />
     </div>
   );
 }
@@ -195,7 +235,7 @@ function TasksTab({ token }: { token: string }) {
       const { tasks, students, submissions } = data;
       
       const wsData: any[][] = [];
-      const headers = ['NPM', 'Nama', 'Kampus'];
+      const headers = ['NPM', 'Nama', 'Kampus', 'Status Face ID'];
       tasks.forEach((t: any) => {
         const p = t.platform || detectPlatform(t.igPostUrls);
         const prefix = p === 'YOUTUBE' ? '[YouTube] ' : p === 'INSTAGRAM' ? '[Instagram] ' : '[Campuran] ';
@@ -204,14 +244,19 @@ function TasksTab({ token }: { token: string }) {
       wsData.push(headers);
       
       students.forEach((student: any) => {
-        const row: any[] = [student.npm, student.name, student.campus];
+        const faceStatus = student.faceEnrolled ? 'Terdaftar' : 'Belum';
+        const row: any[] = [student.npm, student.name, student.campus, faceStatus];
         tasks.forEach((t: any) => {
           const sub = submissions.find((s: any) => s.taskId === t.id && s.studentId === student.id);
           let status = 'Belum';
           if (sub) {
             const totalLinks = t.igPostUrls && t.igPostUrls.length > 0 ? t.igPostUrls.length : (t.igPostUrl ? 1 : 1);
             const uploadedCount = sub.proofUrls ? sub.proofUrls.filter((u: string) => !!u).length : 0;
-            status = uploadedCount >= totalLinks ? 'Sudah' : `Parsial (${uploadedCount}/${totalLinks})`;
+            const locText = sub.locationName ? ` [Lokasi: ${sub.locationName}]` : '';
+            status =
+              sub.status === 'SUBMITTED'
+                ? `Sudah (Selfie & GPS)${locText}`
+                : `Draft (${uploadedCount}/${totalLinks})`;
           }
           row.push(status);
         });
@@ -922,6 +967,7 @@ function TaskReport({ taskId, token, onBack }: { taskId: number, token: string, 
   const [taskDetail, setTaskDetail] = useState<Task | null>(null);
   const [loading, setLoading] = useState(true);
   const [previewPhoto, setPreviewPhoto] = useState<{ url: string; studentName: string; npm: string; linkNumber: number } | null>(null);
+  const [previewFaceModal, setPreviewFaceModal] = useState<ReportItem | null>(null);
 
   useEffect(() => {
     fetch(`/api/admin/tasks/${taskId}/report`, { headers: { Authorization: `Bearer ${token}` } })
@@ -975,14 +1021,28 @@ function TaskReport({ taskId, token, onBack }: { taskId: number, token: string, 
   const handleExport = () => {
     const p = taskDetail ? (taskDetail.platform || detectPlatform(taskDetail.igPostUrls)) : 'TUGAS';
     const wsData = [
-      ["NPM", "Nama", "Kampus", "Status", "Waktu Pengumpulan"],
-      ...sortedReport.map(r => [
-        r.npm,
-        r.name,
-        r.campus,
-        r.hasUploaded ? 'Sudah' : 'Belum',
-        r.submittedAt ? new Date(r.submittedAt).toLocaleString('id-ID') : '-'
-      ])
+      ["NPM", "Nama", "Kampus", "Status", "Waktu Pengumpulan", "Status Face ID", "Lokasi Presensi", "Koordinat GPS", "Link Google Maps"],
+      ...sortedReport.map(r => {
+        const coords = r.latitude && r.longitude ? `${r.latitude}, ${r.longitude}` : '-';
+        const mapsUrl = r.latitude && r.longitude ? `https://www.google.com/maps?q=${r.latitude},${r.longitude}` : '-';
+        const faceStatus = r.submissionFacePhotoUrl 
+          ? 'Selfie Terverifikasi' 
+          : r.faceEnrolled 
+          ? 'Terdaftar' 
+          : 'Belum Terdaftar';
+
+        return [
+          r.npm,
+          r.name,
+          r.campus,
+          r.hasUploaded ? 'Sudah' : 'Belum',
+          r.submittedAt ? new Date(r.submittedAt).toLocaleString('id-ID') : '-',
+          faceStatus,
+          r.locationName || '-',
+          coords,
+          mapsUrl
+        ];
+      })
     ];
     
     const ws = XLSX.utils.aoa_to_sheet(wsData);
@@ -1106,13 +1166,15 @@ function TaskReport({ taskId, token, onBack }: { taskId: number, token: string, 
                 <th className="px-6 py-4 font-medium text-zinc-400">Kampus</th>
                 <th className="px-6 py-4 font-medium text-zinc-400">Status</th>
                 <th className="px-6 py-4 font-medium text-zinc-400">Bukti</th>
+                <th className="px-6 py-4 font-medium text-zinc-400">Verifikasi Face ID</th>
+                <th className="px-6 py-4 font-medium text-zinc-400">Lokasi Presensi (GPS)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/50">
               {sortedReport.map(item => (
                 <tr key={item.id} className="hover:bg-white/5">
                   <td className="px-6 py-4 text-zinc-100">{item.npm}</td>
-                  <td className="px-6 py-4 text-zinc-400">{item.name}</td>
+                  <td className="px-6 py-4 text-zinc-400 font-medium">{item.name}</td>
                   <td className="px-6 py-4 text-zinc-400">{item.campus}</td>
                   <td className="px-6 py-4">
                     {item.hasUploaded ? (
@@ -1159,6 +1221,65 @@ function TaskReport({ taskId, token, onBack }: { taskId: number, token: string, 
                         })}
                       </div>
                     ) : '-'}
+                  </td>
+                  <td className="px-6 py-4">
+                    {item.submissionFacePhotoUrl ? (
+                      <button 
+                        type="button"
+                        onClick={() => setPreviewFaceModal(item)}
+                        className="inline-flex items-center gap-2 p-1.5 bg-zinc-800/90 hover:bg-zinc-700 rounded-lg border border-zinc-700 transition-all cursor-pointer group text-left"
+                        title="Klik untuk periksa detail Face ID & Lokasi"
+                      >
+                        <img 
+                          src={item.submissionFacePhotoUrl} 
+                          alt="Selfie Presensi" 
+                          className="w-8 h-8 rounded-md object-cover border border-emerald-500/50 group-hover:border-emerald-400"
+                        />
+                        <div>
+                          <span className="block text-[11px] font-bold text-emerald-400 flex items-center gap-1">
+                            Selfie Presensi ✓
+                          </span>
+                          <span className="block text-[10px] text-zinc-400 group-hover:text-zinc-200">
+                            Lihat Detail
+                          </span>
+                        </div>
+                      </button>
+                    ) : item.faceEnrolled ? (
+                      <span className="inline-flex items-center text-xs text-zinc-400 bg-zinc-800/60 px-2.5 py-1 rounded-lg border border-zinc-700/40">
+                        <ShieldCheck className="w-3.5 h-3.5 mr-1 text-blue-400" />
+                        Face ID Terdaftar
+                      </span>
+                    ) : (
+                      <span className="text-xs text-zinc-500">Belum Terdaftar</span>
+                    )}
+                  </td>
+                  <td className="px-6 py-4">
+                    {item.latitude && item.longitude ? (
+                      <div className="space-y-1">
+                        <div className="flex items-center text-xs text-zinc-200 gap-1.5 font-medium">
+                          <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                          <span className="truncate max-w-[200px]" title={item.locationName || `${item.latitude}, ${item.longitude}`}>
+                            {item.locationName || `Lat: ${item.latitude.toFixed(5)}, Long: ${item.longitude.toFixed(5)}`}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px]">
+                          {item.accuracy && (
+                            <span className="text-zinc-400">±{Math.round(item.accuracy)}m</span>
+                          )}
+                          <a
+                            href={`https://www.google.com/maps?q=${item.latitude},${item.longitude}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-400 hover:text-blue-300 font-semibold inline-flex items-center gap-0.5"
+                          >
+                            Buka di Maps
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-zinc-500">-</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -1228,6 +1349,140 @@ function TaskReport({ taskId, token, onBack }: { taskId: number, token: string, 
           </div>
         </div>
       )}
+
+      {/* Face & Location Verification Modal for Admin */}
+      {previewFaceModal && (
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in"
+          onClick={() => setPreviewFaceModal(null)}
+        >
+          <div 
+            className="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-hidden flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-zinc-800 flex justify-between items-center bg-zinc-950">
+              <div className="flex items-center space-x-3">
+                <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-base font-semibold text-zinc-100 flex items-center gap-1.5">
+                    Verifikasi Face ID & Lokasi Presensi
+                  </h4>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    {previewFaceModal.name} ({previewFaceModal.npm}) • {previewFaceModal.campus}
+                  </p>
+                </div>
+              </div>
+              <button 
+                type="button"
+                onClick={() => setPreviewFaceModal(null)}
+                className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Content: Comparison */}
+            <div className="p-6 overflow-y-auto space-y-5">
+              <div>
+                <p className="text-xs text-zinc-400 font-medium mb-3">
+                  Pencocokan Foto Registrasi Wajah vs Foto Selfie Saat Submit Presensi:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Registered Face Photo */}
+                  <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3.5 flex flex-col items-center gap-2.5">
+                    <span className="text-xs font-semibold text-zinc-300 flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
+                      Foto Registrasi Wajah
+                    </span>
+                    <div className="w-full aspect-square max-w-[200px] rounded-xl overflow-hidden bg-black/60 border border-zinc-800 flex items-center justify-center">
+                      {previewFaceModal.facePhotoUrl ? (
+                        <img 
+                          src={previewFaceModal.facePhotoUrl} 
+                          alt="Face ID Terdaftar" 
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-xs text-zinc-500">Tidak ada foto</span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-zinc-400">Master Data Akun Mahasiswa</span>
+                  </div>
+
+                  {/* Submission Selfie Photo */}
+                  <div className="bg-zinc-950/80 border border-emerald-900/40 rounded-xl p-3.5 flex flex-col items-center gap-2.5">
+                    <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1">
+                      <Camera className="w-3.5 h-3.5 text-emerald-400" />
+                      Selfie Saat Presensi
+                    </span>
+                    <div className="w-full aspect-square max-w-[200px] rounded-xl overflow-hidden bg-black/60 border border-emerald-500/40 flex items-center justify-center">
+                      {previewFaceModal.submissionFacePhotoUrl ? (
+                        <img 
+                          src={previewFaceModal.submissionFacePhotoUrl} 
+                          alt="Selfie Presensi" 
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-xs text-zinc-500">Tidak ada selfie</span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-emerald-400 font-medium">Diambil Saat Submit Tugas</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Geolocation Section */}
+              <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 space-y-2.5">
+                <h5 className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-blue-400" />
+                  Koordinat Lokasi GPS Saat Presensi
+                </h5>
+                {previewFaceModal.latitude && previewFaceModal.longitude ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 bg-zinc-900 p-3 rounded-lg border border-zinc-800">
+                      <div>
+                        <p className="text-xs font-medium text-zinc-100">
+                          {previewFaceModal.locationName || 'Lokasi terdeteksi'}
+                        </p>
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          Latitude: {previewFaceModal.latitude.toFixed(6)}, Longitude: {previewFaceModal.longitude.toFixed(6)}
+                          {previewFaceModal.accuracy && ` (Akurasi: ±${Math.round(previewFaceModal.accuracy)}m)`}
+                        </p>
+                      </div>
+                      <a
+                        href={`https://www.google.com/maps?q=${previewFaceModal.latitude},${previewFaceModal.longitude}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors shrink-0"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
+                        Buka di Google Maps
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-500">
+                    Tidak ada data koordinat lokasi untuk pengumpulan tugas ini.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="px-6 py-3 border-t border-zinc-800 bg-zinc-950 flex justify-end">
+              <button 
+                type="button"
+                onClick={() => setPreviewFaceModal(null)}
+                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold rounded-lg transition-colors border border-zinc-700 cursor-pointer"
+              >
+                Tutup Pratinjau
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1251,6 +1506,11 @@ function StudentsTab({ token }: { token: string }) {
   const [filterCampus, setFilterCampus] = useState('');
   const [sortOrder, setSortOrder] = useState('newest'); // 'newest', 'az', 'za'
 
+  // Face ID Admin states
+  const [previewRegisteredFace, setPreviewRegisteredFace] = useState<{ name: string; npm: string; url: string } | null>(null);
+  const [confirmResetFaceStudent, setConfirmResetFaceStudent] = useState<User | null>(null);
+  const [isResettingFace, setIsResettingFace] = useState(false);
+
   const showMsg = (text: string, type: 'error'|'success') => {
     setMsg({ text, type });
     setTimeout(() => setMsg({ text: '', type: '' }), 5000);
@@ -1259,6 +1519,26 @@ function StudentsTab({ token }: { token: string }) {
   useEffect(() => {
     fetchStudents();
   }, []);
+
+  const handleResetFace = async () => {
+    if (!confirmResetFaceStudent) return;
+    setIsResettingFace(true);
+    try {
+      const res = await fetch(`/api/admin/students/${confirmResetFaceStudent.id}/reset-face`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal mereset Face ID');
+      showMsg(`Face ID mahasiswa ${confirmResetFaceStudent.name} berhasil direset. Mahasiswa diminta foto ulang saat login.`, 'success');
+      setConfirmResetFaceStudent(null);
+      fetchStudents();
+    } catch (err: any) {
+      showMsg(err.message || 'Gagal mereset Face ID', 'error');
+    } finally {
+      setIsResettingFace(false);
+    }
+  };
 
   const fetchStudents = async () => {
     const res = await fetch('/api/admin/students', { headers: { Authorization: `Bearer ${token}` } });
@@ -1687,6 +1967,7 @@ function StudentsTab({ token }: { token: string }) {
                 <th className="px-6 py-4 font-medium text-zinc-400">NPM</th>
                 <th className="px-6 py-4 font-medium text-zinc-400">Nama</th>
                 <th className="px-6 py-4 font-medium text-zinc-400">Kampus</th>
+                <th className="px-6 py-4 font-medium text-zinc-400">Status Face ID</th>
                 <th className="px-6 py-4 font-medium text-zinc-400 w-16">Aksi</th>
               </tr>
             </thead>
@@ -1704,6 +1985,50 @@ function StudentsTab({ token }: { token: string }) {
                   <td className="px-6 py-4 text-zinc-100 font-medium">{student.npm}</td>
                   <td className="px-6 py-4 text-zinc-400">{student.name}</td>
                   <td className="px-6 py-4 text-zinc-400">{student.campus}</td>
+                  <td className="px-6 py-4">
+                    {student.faceEnrolled ? (
+                      <div className="flex items-center gap-2">
+                        {student.facePhotoUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewRegisteredFace({ name: student.name, npm: student.npm, url: student.facePhotoUrl! })}
+                            className="relative group cursor-pointer"
+                            title="Klik untuk melihat foto Face ID"
+                          >
+                            <img
+                              src={student.facePhotoUrl}
+                              alt={student.name}
+                              className="w-8 h-8 rounded-full object-cover border border-emerald-500/50 group-hover:border-emerald-400 transition-all"
+                            />
+                            <div className="absolute inset-0 bg-black/50 rounded-full opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[8px] font-semibold">
+                              Lihat
+                            </div>
+                          </button>
+                        ) : (
+                          <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                            <ShieldCheck className="w-4 h-4" />
+                          </div>
+                        )}
+                        <div className="flex flex-col">
+                          <span className="text-xs font-semibold text-emerald-400">
+                            Terdaftar ✓
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmResetFaceStudent(student)}
+                            className="text-[10px] text-amber-400 hover:text-amber-300 hover:underline text-left cursor-pointer"
+                            title="Reset Face ID agar mahasiswa foto ulang saat login"
+                          >
+                            Reset Wajah
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center text-zinc-500 bg-zinc-800/80 border border-zinc-700/50 px-2.5 py-0.5 rounded-full text-xs font-medium">
+                        Belum
+                      </span>
+                    )}
+                  </td>
                   <td className="px-6 py-4">
                     {confirmDeleteStudent === student.id ? (
                       <div className="flex items-center space-x-2">
@@ -1736,7 +2061,7 @@ function StudentsTab({ token }: { token: string }) {
               ))}
               {filteredStudents.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-zinc-500">
+                  <td colSpan={6} className="px-6 py-8 text-center text-zinc-500">
                     {students.length === 0 
                       ? 'Belum ada data mahasiswa. Silakan import dari Excel.'
                       : 'Data tidak ditemukan.'}
@@ -1747,6 +2072,101 @@ function StudentsTab({ token }: { token: string }) {
           </table>
         </div>
       </div>
+
+      {/* Modal: Preview Registered Face Photo */}
+      {previewRegisteredFace && (
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in"
+          onClick={() => setPreviewRegisteredFace(null)}
+        >
+          <div 
+            className="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-sm w-full overflow-hidden flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-zinc-800 flex justify-between items-center bg-zinc-950">
+              <div>
+                <h4 className="text-sm font-semibold text-zinc-100 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  Foto Face ID Mahasiswa
+                </h4>
+                <p className="text-xs text-zinc-400">{previewRegisteredFace.name} ({previewRegisteredFace.npm})</p>
+              </div>
+              <button 
+                type="button"
+                onClick={() => setPreviewRegisteredFace(null)}
+                className="p-1 text-zinc-400 hover:text-white rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 bg-black/90 flex items-center justify-center">
+              <img 
+                src={previewRegisteredFace.url} 
+                alt="Face ID" 
+                className="w-64 h-64 object-cover rounded-xl border border-zinc-800"
+              />
+            </div>
+            <div className="px-5 py-3 border-t border-zinc-800 bg-zinc-950 flex justify-end">
+              <button 
+                type="button"
+                onClick={() => setPreviewRegisteredFace(null)}
+                className="px-4 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold rounded-lg cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Confirm Reset Face ID */}
+      {confirmResetFaceStudent && (
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in"
+          onClick={() => !isResettingFace && setConfirmResetFaceStudent(null)}
+        >
+          <div 
+            className="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <div className="p-3 bg-amber-500/20 border border-amber-500/30 rounded-xl text-amber-400">
+                <RotateCcw className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="text-base font-bold text-zinc-100">Reset Face ID Mahasiswa?</h4>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  {confirmResetFaceStudent.name} ({confirmResetFaceStudent.npm})
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-zinc-300 leading-relaxed bg-zinc-950/60 p-3.5 rounded-xl border border-zinc-800">
+              Foto Face ID mahasiswa ini akan dihapus dari sistem. Saat mahasiswa tersebut membuka dashboard berikutnya, sistem akan secara otomatis mewajibkannya melakukan foto wajah ulang.
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button 
+                type="button"
+                onClick={() => setConfirmResetFaceStudent(null)}
+                disabled={isResettingFace}
+                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button 
+                type="button"
+                onClick={handleResetFace}
+                disabled={isResettingFace}
+                className="inline-flex items-center px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-md shadow-amber-600/20"
+              >
+                {isResettingFace ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5 mr-1.5" />}
+                {isResettingFace ? 'Mereset...' : 'Ya, Reset Face ID'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

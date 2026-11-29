@@ -1,0 +1,6 @@
+{
+  "summary":  "Rencana implementasi sistem verifikasi biometrik wajah (Face ID Verification) ketat berbasis AI pada absensi tugas mahasiswa, memastikan wajah yang disubmit cocok dengan foto registrasi awal dan menolak jika menggunakan wajah orang lain.",
+  "updatedAt":  "2026-10-20T11:51:18.580808503Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
